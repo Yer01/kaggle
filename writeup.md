@@ -1,6 +1,6 @@
 # Multi-LoRA backend: resident base, lean per-job training
 
-The attached notebook builds the solution in `/kaggle/working/solution` and runs the official harness on the open seed. Its results are in the notebook output (`stand-out/score.md`).
+The attached notebook builds the solution in `/kaggle/working/solution` and runs the official harness on the open seed. On that run the service scored **1.346** (pass threshold 1.2) with every gate passing. The full results are below and in the notebook output (`stand-out/score.md`).
 
 ## How the service works
 
@@ -44,15 +44,32 @@ The brief's main idea is a shared forward/backward pass that trains several user
 - 14 of 14 jobs delivered, each trained in 1.3–4.3 s.
 - All 14 adapters loaded with unmodified `PeftModel.from_pretrained`, and the quality step reported no failures.
 
-**Official open-seed run:** see `stand-out/score.md` in the attached notebook's output. The full run was started shortly before the deadline, so its numbers are not copied here.
+**Official open-seed run on Kaggle 2×T4** (`run_stand.sh`, notebook version 1, 33 min 53 s, `stand-out/score.md`):
+
+- **Score 1.346**, the geometric mean of the four ratios below. The pass threshold is 1.2: **passed**.
+- **Gates:** API, quality, isolation and all four scenarios pass.
+- **Startup:** ready after 30 s.
+- **Tie-break:** mean fast-job p95 slowdown is 3.724.
+
+| Scenario | In SLA | Done | GPU-h | In SLA per GPU-h | Baseline | Ratio | Fast slowdown p50 / p95 | Batch max wait, s | Mean / max Δ loss |
+|---|---|---|---|---|---|---|---|---|---|
+| Steady | 40/40 | 40 | 0.153 | 261.7 | 182.1 | 1.437 | 1.04 / 2.31 | 76 | -0.0006 / 0.0208 |
+| Burst | 48/56 | 56 | 0.234 | 205.1 | 114.9 | 1.785 | 1.23 / 2.36 | 421 | 0.0010 / 0.0233 |
+| Hetero | 29/30 | 30 | 0.200 | 145.3 | 128.5 | 1.131 | 1.02 / 8.06 | 136 | -0.0019 / 0.0240 |
+| Tiny | 60/60 | 60 | 0.175 | 343.1 | 302.8 | 1.133 | 1.43 / 2.17 | 168 | -0.0004 / 0.0438 |
+
+- **Quality:** the mean validation-loss change against the baseline is between -0.0019 and 0.0010 in every scenario (the limit is 0.01). The worst single adapter is 0.0438 (the limit is 0.10).
+- **Isolation:** training the secret-phrase adapter moved its neighbours' phrase loss by at most 0.0003 (limit 0.03). The intended adapter lowered it from 7.31 to 1.17 (it must improve by more than 1.0). Swapping a neighbour's data for random text changed the repeated job's loss by 0.0003 (limit 0.03).
+
+The Kaggle writeup was submitted while this run was still going, so its copy marks these numbers as pending. This file was updated afterwards from the notebook output.
 
 ## Hypothesis table
 
 | # | Hypothesis | How it was tested | Result (number) | Conclusion |
 |---|---|---|---|---|
-| 1 | A resident base with a lean training loop (no Trainer, logits only at answer positions) delivers every job and passes the API and adapter checks | Harness quick check on Kaggle 2×T4 | 14/14 delivered, API gate pass, 0 quality failures | Confirmed (on the smoke scale) |
-| 2 | The same loop beats the baseline's on-time jobs per GPU-hour | Official harness, open seed (`score.md` in the notebook output) | Not available when this was written | Pending: see notebook output |
-| 3 | Fast-first ordering inside each worker keeps fast jobs within their deadline under Burst | Burst fast-job p95 slowdown in `score.md` | Not available when this was written | Pending: see notebook output |
+| 1 | A resident base with a lean training loop (no Trainer, logits only at answer positions) delivers every job and passes the API and adapter checks | Harness quick check, then the full open-seed run, on Kaggle 2×T4 | Quick check 14/14 delivered. Full run 186/186 delivered; API, quality and isolation gates pass | Confirmed |
+| 2 | The same loop beats the baseline's on-time jobs per GPU-hour | Official harness, open seed (`score.md` in the notebook output) | Score 1.346; ratio 1.131–1.785 in all four scenarios | Confirmed |
+| 3 | Fast-first ordering inside each worker keeps fast jobs within their deadline under Burst | Burst row of `score.md` | 48/56 in SLA. Fast p95 slowdown 2.36, under the 3× fast deadline. Longest batch wait 421 s against a 360 s deadline | Supported for fast jobs. Batch jobs miss under Burst |
 | 4 | A shared pass of several adapters raises Tiny throughput | Not tested: the shared pass was not implemented before the deadline | — | Not tested |
 
 ## Third-party code and licences
