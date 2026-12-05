@@ -181,8 +181,8 @@ func (p *processPool) start(parent context.Context, python, script string, devic
 	ctx, cancel := context.WithCancel(parent)
 	cmd := exec.CommandContext(ctx, python, "-B", script)
 	cmd.Env = append(os.Environ(), fmt.Sprintf("CUDA_VISIBLE_DEVICES=%d", device), "MULTILORA_ARTIFACT_ROOT="+p.root)
-	// Arbitrary worker diagnostics may include user text. Only the public event stream is consumed.
-	cmd.Stderr = io.Discard
+	// Worker diagnostics go to the service log so crashes are visible. The worker never logs tokens or example text.
+	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()

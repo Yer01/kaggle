@@ -15,8 +15,8 @@ import (
 // The HTTP fixture uses the provisional request fields until the official kit arrives.
 const acceptanceJob = `{
 	"job_id":"same-client-id","tier":"fast",
-	"lora":{"r":8,"alpha":16,"target_modules":["q_proj","v_proj"]},
-	"train":{"seed":42,"lr":0.001,"epochs":2,"batch_size":2,"max_length":128},
+	"lora":{"r":8,"alpha":16,"targets":["q_proj","v_proj"]},
+	"train":{"seed":42,"lr":0.001,"epochs":2,"batch_size":2,"max_len":128},
 	"examples":[{"instruction":"Say hello","input":"","output":"Hello"}]
 }`
 

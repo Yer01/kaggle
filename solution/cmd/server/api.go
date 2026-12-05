@@ -57,21 +57,21 @@ func NewAPI(pool WorkerPool, archiveRoot string) *API {
 	return &API{pool: pool, archiveRoot: archiveRoot, jobs: make(map[string]*jobRecord)}
 }
 
-// These nested field names describe the local fixture pending the official generator.
+// Field names follow the brief §1.3 and the official harness (stand_drive.job_body).
 type trainRequest struct {
 	ClientID string `json:"job_id"`
 	Tier     string `json:"tier"`
 	Lora     struct {
 		Rank    int      `json:"r"`
 		Alpha   float64  `json:"alpha"`
-		Targets []string `json:"target_modules"`
+		Targets []string `json:"targets"`
 	} `json:"lora"`
 	Train struct {
 		Seed      *int64  `json:"seed"`
 		Rate      float64 `json:"lr"`
 		Epochs    int     `json:"epochs"`
 		BatchSize int     `json:"batch_size"`
-		MaxLength int     `json:"max_length"`
+		MaxLength int     `json:"max_len"`
 	} `json:"train"`
 	Examples []struct {
 		Instruction *string `json:"instruction"`

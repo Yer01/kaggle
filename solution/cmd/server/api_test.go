@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-const validationFixture = `{"job_id":"test","tier":"fast","lora":{"r":4,"alpha":8,"target_modules":["q_proj","v_proj"]},"train":{"seed":0,"lr":0.001,"epochs":2,"batch_size":1,"max_length":128},"examples":[{"instruction":"one","output":"two"},{"instruction":"three","output":"four"}]}`
+const validationFixture = `{"job_id":"test","tier":"fast","lora":{"r":4,"alpha":8,"targets":["q_proj","v_proj"]},"train":{"seed":0,"lr":0.001,"epochs":2,"batch_size":1,"max_len":128},"examples":[{"instruction":"one","output":"two"},{"instruction":"three","output":"four"}]}`
 
 type validationPool struct {
 	submissions int
