@@ -32,7 +32,7 @@ func run(ctx context.Context, listener net.Listener, python, script, root string
 		return fmt.Errorf("prepare artifact directory: %w", err)
 	}
 	workers, stopWorkers := context.WithCancel(ctx)
-	pool := &processPool{root: root}
+	pool := &processPool{root: root, startupFailure: make(chan error, 1)}
 	api := NewAPI(pool, root)
 	pool.apply = api.Apply
 	defer func() {
@@ -45,20 +45,20 @@ func run(ctx context.Context, listener net.Listener, python, script, root string
 		}
 	}
 	server := &http.Server{
-		Handler: api, ReadHeaderTimeout: 5*time.Second, ReadTimeout: 30*time.Second,
-		WriteTimeout: 2*time.Minute, IdleTimeout: time.Minute,
+		Handler: api, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
+		WriteTimeout: 2 * time.Minute, IdleTimeout: time.Minute,
 	}
-	shutdown, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		<-shutdown.Done()
-		server.Close()
-	}()
-	err = server.Serve(listener)
-	if errors.Is(err, http.ErrServerClosed) && ctx.Err() != nil {
+	defer server.Close()
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	select {
+	case <-ctx.Done():
 		return nil
+	case err := <-pool.startupFailure:
+		return err
+	case err := <-served:
+		return err
 	}
-	return err
 }
 
 func main() {
@@ -69,7 +69,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	listener, err := net.Listen("tcp", "127.0.0.1:8000")
-	if err != nil { log.Fatal("bind API: ", err) }
+	if err != nil {
+		log.Fatal("bind API: ", err)
+	}
 	if err := run(ctx, listener, *python, *script, *root); err != nil {
 		log.Fatal(err)
 	}

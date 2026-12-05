@@ -78,9 +78,9 @@ func acceptanceStatus(t *testing.T, api http.Handler, receipt acceptanceReceipt,
 	response := acceptanceRequest(api, http.MethodGet, "/v1/jobs/"+receipt.ID, receipt.Token, "")
 	acceptanceCode(t, response, http.StatusOK)
 	var state struct {
-		Status string `json:"status"`
-		Steps  *int   `json:"done_steps"`
-		Total  *int   `json:"total_steps"`
+		Status string   `json:"status"`
+		Steps  *int     `json:"done_steps"`
+		Total  *int     `json:"total_steps"`
 		DoneAt *float64 `json:"done_at"`
 	}
 	if err := json.Unmarshal(response.Body.Bytes(), &state); err != nil {

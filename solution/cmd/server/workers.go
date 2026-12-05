@@ -16,13 +16,13 @@ import (
 )
 
 const (
-	workerCount      = 2
-	maxFrameBytes    = 32 << 20
-	maxEventBytes    = 64 << 10
-	maxAssignedJobs  = 128
-	maxQueuedBytes   = 64 << 20
-	dispatchTimeout  = 15 * time.Second
-	startupTimeout   = 5 * time.Minute
+	workerCount     = 2
+	maxFrameBytes   = 32 << 20
+	maxEventBytes   = 64 << 10
+	maxAssignedJobs = 128
+	maxQueuedBytes  = 64 << 20
+	dispatchTimeout = 15 * time.Second
+	startupTimeout  = 5 * time.Minute
 )
 
 type workerEvent struct {
@@ -33,24 +33,25 @@ type workerEvent struct {
 }
 
 type childWorker struct {
-	ready bool
-	dead bool
-	jobs map[string]jobWeight
+	ready       bool
+	dead        bool
+	jobs        map[string]jobWeight
 	queuedBytes int
-	inbox chan []byte
+	inbox       chan []byte
 }
 
 type jobWeight struct {
-	total int
+	total     int
 	remaining int
 }
 
 type processPool struct {
-	mu sync.Mutex
-	workers [workerCount]*childWorker
-	root string
-	apply func(string, string, int, *float64)
-	wg sync.WaitGroup
+	mu             sync.Mutex
+	workers        [workerCount]*childWorker
+	root           string
+	startupFailure chan error
+	apply          func(string, string, int, *float64)
+	wg             sync.WaitGroup
 }
 
 func (p *processPool) Ready() bool {
@@ -70,10 +71,10 @@ func (p *processPool) readyLocked() bool {
 
 func (p *processPool) Submit(id string, payload json.RawMessage, steps int) error {
 	msg := struct {
-		Type string `json:"type"`
-		ID string `json:"id"`
-		Payload json.RawMessage `json:"payload"`
-		TotalSteps int `json:"total_steps"`
+		Type       string          `json:"type"`
+		ID         string          `json:"id"`
+		Payload    json.RawMessage `json:"payload"`
+		TotalSteps int             `json:"total_steps"`
 	}{"submit", id, payload, steps}
 	frame, err := json.Marshal(msg)
 	if err != nil || len(frame) > maxFrameBytes {
@@ -129,13 +130,14 @@ func readEvent(r io.Reader) (workerEvent, error) {
 
 func (p *processPool) event(w *childWorker, ev workerEvent) bool {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if !w.ready {
 		w.ready = ev.Type == "ready" && ev.ID == ""
+		p.mu.Unlock()
 		return w.ready
 	}
 	job, owned := w.jobs[ev.ID]
 	if !owned {
+		p.mu.Unlock()
 		return false
 	}
 	switch ev.Type {
@@ -148,20 +150,23 @@ func (p *processPool) event(w *childWorker, ev workerEvent) bool {
 	case "failed", "published":
 		delete(w.jobs, ev.ID)
 	default:
+		p.mu.Unlock()
 		return false
 	}
+	p.mu.Unlock()
 	p.apply(ev.ID, ev.Type, ev.DoneSteps, ev.Loss)
 	return true
 }
 
 func (p *processPool) lost(w *childWorker) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	w.dead = true
-	for id := range w.jobs {
+	jobs := w.jobs
+	w.jobs = nil
+	p.mu.Unlock()
+	for id := range jobs {
 		p.apply(id, "failed", 0, nil)
 	}
-	w.jobs = nil
 	// Release queued payloads even when a child exits before reading them.
 	for {
 		select {
@@ -227,16 +232,24 @@ func (p *processPool) start(parent context.Context, python, script string, devic
 	go func() {
 		defer p.wg.Done()
 		timer := time.AfterFunc(startupTimeout, cancel)
+		initialized := false
 		for {
 			ev, err := readEvent(out)
 			if err != nil || !p.event(w, ev) {
 				break
 			}
 			if ev.Type == "ready" {
+				initialized = true
 				timer.Stop()
 			}
 		}
 		timer.Stop()
+		if !initialized && parent.Err() == nil {
+			select {
+			case p.startupFailure <- fmt.Errorf("worker %d exited before readiness", device):
+			default:
+			}
+		}
 		cancel()
 		p.lost(w)
 		_ = cmd.Wait() // Worker exit has already been reflected in its assigned jobs.

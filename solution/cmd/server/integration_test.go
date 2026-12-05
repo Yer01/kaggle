@@ -16,6 +16,35 @@ import (
 	"time"
 )
 
+func TestWorkerExitBeforeReadinessStopsService(t *testing.T) {
+	python := os.Getenv("MULTILORA_TEST_PYTHON")
+	if python == "" {
+		t.Fatal("set MULTILORA_TEST_PYTHON to the test interpreter")
+	}
+	scratch := filepath.Join("..", "..", "..", ".local", "integration")
+	if err := os.MkdirAll(scratch, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// An empty Python source exits cleanly without performing the readiness handshake.
+	child, err := os.CreateTemp(scratch, "exit-before-ready-*.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Close(); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = run(ctx, listener, python, child.Name(), scratch)
+	if ctx.Err() != nil || err == nil || !strings.Contains(err.Error(), "before readiness") {
+		t.Fatalf("unexpected startup result: %v", err)
+	}
+}
+
 // Exercise the application's normal listener, both child handshakes, dispatch and shutdown.
 func TestLiveHTTPThroughPython(t *testing.T) {
 	python := os.Getenv("MULTILORA_TEST_PYTHON")
@@ -26,7 +55,9 @@ func TestLiveHTTPThroughPython(t *testing.T) {
 	script := filepath.Join(repo, "tests", "fixtures", "protocol_worker.py")
 	root := filepath.Join(repo, ".local", "integration")
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	base := "http://" + listener.Addr().String()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	exit := make(chan error, 1)
@@ -38,11 +69,11 @@ func TestLiveHTTPThroughPython(t *testing.T) {
 			if err != nil {
 				t.Errorf("server exit: %v", err)
 			}
-		case <-time.After(5*time.Second):
+		case <-time.After(5 * time.Second):
 			t.Error("server failed to reap workers on shutdown")
 		}
 	})
-	client := &http.Client{Timeout: 2*time.Second}
+	client := &http.Client{Timeout: 2 * time.Second}
 	defer client.CloseIdleConnections()
 	for {
 		select {
@@ -51,7 +82,7 @@ func TestLiveHTTPThroughPython(t *testing.T) {
 			t.Fatal("local server exited before readiness", err)
 		default:
 		}
-		response, err := client.Get(base+"/v1/stats")
+		response, err := client.Get(base + "/v1/stats")
 		if err == nil {
 			response.Body.Close()
 			if response.StatusCode == http.StatusOK {
@@ -61,7 +92,7 @@ func TestLiveHTTPThroughPython(t *testing.T) {
 		if ctx.Err() != nil {
 			t.Fatal("workers never reached readiness")
 		}
-		time.Sleep(10*time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 	response, err := client.Post(base+"/v1/jobs", "application/json", strings.NewReader(acceptanceJob))
 	if err != nil {
@@ -76,10 +107,14 @@ func TestLiveHTTPThroughPython(t *testing.T) {
 	get := func(suffix string) *http.Response {
 		t.Helper()
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/jobs/"+receipt.ID+suffix, nil)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		req.Header.Set("Authorization", "Bearer "+receipt.Token)
 		response, err := client.Do(req)
-		if err != nil { t.Fatal(err) }
+		if err != nil {
+			t.Fatal(err)
+		}
 		return response
 	}
 	for {
@@ -96,11 +131,13 @@ func TestLiveHTTPThroughPython(t *testing.T) {
 			}
 			break
 		}
-		time.Sleep(10*time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 	resp := get("/adapter")
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK { t.Fatal("download failed") }
+	if resp.StatusCode != http.StatusOK {
+		t.Fatal("download failed")
+	}
 	archive := tar.NewReader(resp.Body)
 	for _, name := range []string{"adapter_config.json", "adapter_model.safetensors"} {
 		header, err := archive.Next()
@@ -108,5 +145,7 @@ func TestLiveHTTPThroughPython(t *testing.T) {
 			t.Fatalf("missing archive member %q", name)
 		}
 	}
-	if _, err := archive.Next(); err != io.EOF { t.Fatal("unexpected archive contents") }
+	if _, err := archive.Next(); err != io.EOF {
+		t.Fatal("unexpected archive contents")
+	}
 }
