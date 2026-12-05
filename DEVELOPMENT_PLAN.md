@@ -2,7 +2,32 @@
 
 Build a single-machine service that trains independent LoRA adapters on a frozen `Qwen/Qwen3-0.6B`. Each Tesla T4 keeps one model replica in memory. Within each GPU pass, examples from several jobs share the base computation while each job trains only its own adapter. Success means delivering every adapter, passing the quality and isolation checks, and reaching an official score of at least 1.2 on two 15 GB T4s.
 
-The official brief, harness kit, and template notebook are still needed to verify the wire contract, reference behavior, and clean-machine setup. Until then, use the acceptance criteria in [the project prompt](./claude-code-multi-lora-prompt.md). All four agents follow [the repository development rules](./AGENTS.md).
+**Update, December 5, 2026:** the brief (`backend-brief-en.pdf`) and the official harness kit (`soup-backend-multi-lora/`) are now in the repository. No template notebook was supplied. [SPRINT_PLAN.md](./SPRINT_PLAN.md) holds the findings from the kit and the remaining schedule to the deadline. It replaces the dated sequence below. All four agents follow [the repository development rules](./AGENTS.md).
+
+## Implementation status on December 2, 2026
+
+**The first API milestone works end to end on Windows with two synthetic Python workers.** The live test starts the HTTP service on a private loopback port, waits for both children, submits a job, polls for two completed steps, downloads the two expected tar members, and shuts down both workers.
+
+| Implemented | Evidence |
+|---|---|
+| Four Go endpoints, server-generated IDs and credentials, request validation, job state, and authenticated downloads | HTTP tests covered repeated client IDs, matching 404 responses on both protected routes, 16 invalid request cases, and 409 before publication. |
+| Two supervised Python processes, length-prefixed JSON, bounded per-worker queues, and assignment by remaining logical steps | Tests checked worker readiness and startup failure, one dispatch to the expected worker, failure isolation, and continued progress on one worker while the other publishes. |
+| Test-only Python worker that reports progress and atomically publishes a deterministic archive | Five Python subprocess tests covered valid jobs, malformed frames, invalid job data, and preservation of previously published archives. The fixture lives outside the solution directory. |
+| Development and specialist checkpoints with testing instructions | Each of the five request lifecycle steps, four specialist assignments, and six dated milestones includes a method, prerequisites, and expected outcome. |
+
+### Verification record
+
+| Command | Observed local result |
+|---|---|
+| `go test -count=1 ./...` | Passed in 1.491 s. |
+| `go test -count=1 -tags=integration -v ./...` | All 11 top-level tests passed, including the live HTTP test, in 2.407 s. |
+| `go vet -tags=integration ./...` and `gofmt -l cmd/server` | Vet passed and the formatter listed no files. |
+| `go build -o ../.local/multi-lora-linux-amd64 ./cmd/server` with `GOOS=linux`, `GOARCH=amd64`, and `CGO_ENABLED=0` | Cross-build passed. The binary has an x86-64 ELF header and is 10,095,452 bytes. Execution on Kaggle is pending. |
+| `python -B -m unittest discover -s tests -p test_protocol_worker.py -v` | All five tests passed in 4.259 s with the existing CPython 3.15.2 interpreter. |
+
+Go 1.27.4 ran from the ignored `.local/` directory. The Windows module archive was downloaded through Go's official module proxy. Its Go module checksum matched the checksum database entry for `golang.org/toolchain@v0.0.1-go1.27.4.windows-amd64` (`h1:tLK3KnnVRUBjaKWNbJBi6Ppj/FCxxprQS3RSbA41Zj8=`). No external Go or Python library is required for this milestone.
+
+**Next checkpoint.** Connect one real training worker and verify a downloadable adapter with unmodified PEFT. The current tar proves transport and publication only. Official nested request fields, reference token masks, mixed-adapter updates, T4 performance, clean Kaggle startup, and the official score remain unverified. See the [local API guide](./solution/README.md) for commands and the provisional request shape.
 
 ## Architecture and ownership
 
@@ -142,4 +167,4 @@ In the authorized clean Kaggle environment, launch a fresh copy of the judged di
 - **Official results.** From the kit directory run `bash run_stand.sh /kaggle/working/solution /kaggle/working/stand-out`. Preserve the output in the notebook. Deliver every adapter, including late jobs. The target is a geometric mean of at least 1.2 across the four scenario rates relative to baseline. Mean validation-loss increase must be ≤0.01 in each scenario and ≤0.10 for every adapter. Check secret-phrase neighbor tolerance ≤0.03, intended improvement >1.0, and random-neighbor loss change ≤0.03.
 - **Writeup.** Explain the measured trade-offs, include third-party links and licences, and use the columns `# | Hypothesis | How it was tested | Result (number) | Conclusion`. Mark unrun experiments pending. Include implementation paths, commands actually executed, results, and remaining submission actions.
 
-**First implementation task:** Build the Go API and fake-worker tests. In parallel with that work, obtain the brief, harness kit, and template notebook so the first real job can be tested against the reference client and formatter.
+Single-job training can begin once the model and compatible ML dependencies are available. Use the brief, harness kit, and template notebook to validate that implementation against the official client and formatter.
